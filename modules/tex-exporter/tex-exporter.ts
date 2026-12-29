@@ -13,13 +13,12 @@ import { chromium } from "playwright";
 import { DiscordBotModule } from "../generic";
 import {
   BASE_COMMANDS,
-  HEIGHT_ATTR_REGEX,
   SUB_COMMANDS,
   SUB_COMMAND_HELP,
   SUB_COMMAND_INFO,
   TEX_CODEBLOCK_REGEX,
-  WIDTH_ATTR_REGEX,
 } from "./constants";
+import { frameTexSvg } from "./frame-tex-svg";
 import { Env } from "../../main";
 
 mj.config({
@@ -67,31 +66,15 @@ export class TexExporter extends DiscordBotModule {
     const input = { math: texCode, format: "TeX", svg: true };
     const data = await mj.typeset(input);
     if (data.errors) throw new Error(data.errors);
-    const svg = data.svg;
-
-    const width = svg.match(WIDTH_ATTR_REGEX)[1];
-    const height = svg.match(HEIGHT_ATTR_REGEX)[1];
-
-    const scale = 2;
-    const scaledWidth = width * scale;
-    const scaledHeight = height * scale;
-
+    const html = frameTexSvg(data.svg);
     const browser = await chromium.launch();
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    await page.setContent(
-      svg
-        .replace(WIDTH_ATTR_REGEX, `width="${scaledWidth}ex"`)
-        .replace(HEIGHT_ATTR_REGEX, `height="${scaledHeight}ex"`)
-    );
-    const elementHandle = await page.$("svg");
-    if (!elementHandle) throw new Error("svg element not found");
-    const size = await elementHandle.boundingBox();
-    if (!size) throw new Error("svg element size not found");
-    await elementHandle.dispose();
-    const buffer = await page.screenshot({ clip: { ...size } });
-    await browser.close();
-    return buffer;
+    try {
+      const page = await browser.newPage();
+      await page.setContent(html);
+      return await page.locator("#tex-frame").screenshot();
+    } finally {
+      await browser.close();
+    }
   }
 
   async handleTexMessage(message: Message<boolean>) {
